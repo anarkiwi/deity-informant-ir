@@ -1,0 +1,2 @@
+include tests/fixture.json
+include docs/contract.md

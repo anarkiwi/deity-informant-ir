@@ -1,0 +1,9 @@
+Deity Informant IR
+
+Operation names and arities adapted from cloudchaymber-pcode,
+crates/cloudchaymber-pcode/src/ir.rs at ff8ab7a3dfc23bf61ca68920e889735657150ef2.
+https://github.com/anarkiwi/cloudchaymber
+Josh Bailey and cloudchaymber contributors, Apache License 2.0.
+
+This distribution uses named operations and explicit value records.
+It omits CPU-specific operand slots, templates and value-file indices.

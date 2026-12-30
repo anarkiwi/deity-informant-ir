@@ -1,0 +1,45 @@
+{
+  "version":1,
+  "scope":{
+    "cpu":"toy-v1",
+    "image":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "states":[
+      {"label":"first","image":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+      {"label":"β","image":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}
+    ],
+    "entries":[{"pc":{"space":"code","offset":256},"assumptions":[{"register":9,"values":[0,255]}]}],
+    "volatile":[{"start":{"space":"port","offset":6},"length":1}],
+    "sensitive":[{"space":"port","offset":6}],
+    "mapping":"flat","devices":"counter-v1","driver":"step","interrupts":"disabled",
+    "horizon":{"kind":"finite","calls":[2,3]}
+  },
+  "graph":{
+    "revision":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "instructions":[{
+      "site":{"pc":{"space":"code","offset":256},"mapping":"flat","variant":0},
+      "bytes":[{"start":{"space":"code","offset":256},"length":2}],
+      "operations":[
+        {"opcode":"LOAD","inputs":[{"space":"port","offset":6,"width":2,"origins":[{"space":"code","offset":257}]}],"output":{"space":"register","offset":9,"width":1,"origins":[]},"aux":null},
+        {"opcode":"STORE","inputs":[{"space":"data","offset":16,"width":2,"origins":[]},{"space":"register","offset":9,"width":1,"origins":[]}],"output":null,"aux":null}
+      ],
+      "accesses":[
+        {"operation":0,"ordinal":0,"direction":"read","role":"input","width":1,"address":{"space":"port","offset":6,"width":2,"origins":[]},"modulus":null,"base":null,"index":null,"backing":{"space":"counter","offset":0}},
+        {"operation":1,"ordinal":0,"direction":"write","role":"destination","width":1,"address":{"space":"data","offset":16,"width":2,"origins":[]},"modulus":65536,"base":{"space":"data","offset":16},"index":null,"backing":{"space":"ram","offset":16}}
+      ]}],
+    "edges":[{"source":{"pc":{"space":"code","offset":256},"mapping":"flat","variant":0},"ordinal":0,"transfer":"repeat","target":{"pc":{"space":"code","offset":256},"mapping":"flat","variant":0},"reason":null,"context":[]}]
+  },
+  "evidence":[
+    {"kind":"observation","events":[{"state":"first","site":{"pc":{"space":"code","offset":256},"mapping":"flat","variant":0},"effect":"sample","access":{"site":{"pc":{"space":"code","offset":256},"mapping":"flat","variant":0},"operation":0,"ordinal":0},"target":null,"value":0}]},
+    {"kind":"certified_facts","certificate":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","events":[]},
+    {"kind":"synthetic_result","state":"β","inputs":[],"round":1,"frontier":[],"events":[]},
+    {"kind":"path_facts","certificate":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","exclusions":[],"events":[]}
+  ],
+  "results":[{"access":{"site":{"pc":{"space":"code","offset":256},"mapping":"flat","variant":0},"operation":0,"ordinal":0},"premises":["counter reset"],"value":{"kind":"exact","values":[0,1,255]},"sources":[]}],
+  "memory":{
+    "revision":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "states":[{"label":"first","immutable":[],"values":[{"address":{"space":"data","offset":16},"value":0}]},{"label":"β","immutable":[],"values":[]}],
+    "writes":[{"site":{"pc":{"space":"code","offset":256},"mapping":"flat","variant":0},"operation":1,"ordinal":0}],
+    "copies":[],"induction":[],"declarations":[]
+  },
+  "correspondence":[{"output":"out0","sources":[{"site":{"pc":{"space":"code","offset":256},"mapping":"flat","variant":0},"operation":1,"ordinal":0}]}]
+}
