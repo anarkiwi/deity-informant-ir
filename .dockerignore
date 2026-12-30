@@ -1,0 +1,15 @@
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!NOTICE
+!MANIFEST.in
+!Cargo.toml
+!Cargo.lock
+!src/
+!examples/
+!docs/
+!deity_informant_ir/
+!tests/
+**/__pycache__/
+**/*.pyc
