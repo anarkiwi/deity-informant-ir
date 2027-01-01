@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from enum import StrEnum
-from itertools import pairwise
+from itertools import chain, pairwise
 import json
 from typing import Annotated, Literal, Protocol
 
@@ -10,12 +10,13 @@ import msgspec
 
 VERSION = 1
 _U64_MAX = (1 << 64) - 1
+_HEX = frozenset("0123456789abcdef")
 _U8 = Annotated[int, msgspec.Meta(ge=0, le=255)]
 _U32 = Annotated[int, msgspec.Meta(ge=0, le=0xFFFFFFFF)]
 _Width = Annotated[int, msgspec.Meta(ge=1, le=65535)]
 _Positive = Annotated[int, msgspec.Meta(ge=1)]
-_Text = Annotated[str, msgspec.Meta(pattern=r"^[^\ud800-\udfff]+\Z")]
-_Digest = Annotated[str, msgspec.Meta(pattern=r"^[0-9a-f]{64}\Z")]
+_Text = Annotated[str, msgspec.Meta(min_length=1)]
+_Digest = Annotated[str, msgspec.Meta(min_length=64, max_length=64)]
 
 
 class _Record(msgspec.Struct, frozen=True, forbid_unknown_fields=True):
@@ -369,9 +370,20 @@ def _evidence(records, states, sites, accesses):
                 raise ValueError("invalid event access")
 
 
+def _digests(snapshot):
+    """Each digest of a snapshot that no other one has to equal."""
+    scope = snapshot.scope
+    yield from (scope.image, snapshot.graph.revision, *(state.image for state in scope.states))
+    if isinstance(scope.horizon, Closure):
+        yield scope.horizon.proof
+    yield from (r.certificate for r in snapshot.evidence if isinstance(r, CertifiedFacts))
+
+
 def _validate(snapshot):
     if snapshot.version != VERSION:
         raise ValueError("unsupported version")
+    if not _HEX.issuperset(chain.from_iterable(_digests(snapshot))):
+        raise ValueError("invalid digest")
     scope, graph, memory = snapshot.scope, snapshot.graph, snapshot.memory
     labels = tuple(s.label for s in scope.states)
     states = _unique(labels, "state")
@@ -422,8 +434,11 @@ def _uint(text):
 
 
 def decode(data: bytes) -> Snapshot:
-    """Check duplicate keys and u64 limits before constructing typed records."""
+    """Check duplicate keys, u64 limits and escaped lone surrogates before constructing typed
+    records."""
     obj = json.loads(data.decode("utf-8"), object_pairs_hook=_object, parse_int=_uint)
+    if b"\\u" in data:
+        json.dumps(obj, ensure_ascii=False).encode("utf-8")
     snapshot = msgspec.convert(obj, type=Snapshot)
     _validate(snapshot)
     return snapshot
