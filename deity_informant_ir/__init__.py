@@ -112,11 +112,14 @@ class Opcode(StrEnum):
     CBRANCH = "CBRANCH"
     BRANCHIND = "BRANCHIND"
     CALL = "CALL"
+    CALLIND = "CALLIND"
     RETURN = "RETURN"
     CALLOTHER = "CALLOTHER"
+    SKIP = "SKIP"
+    REPEAT = "REPEAT"
 
 
-_UNARY = {"COPY", "INT_ZEXT", "LOAD", "CBRANCH", "BRANCHIND", "CALL", "RETURN"}
+_UNARY = {"COPY", "INT_ZEXT", "LOAD", "CBRANCH", "BRANCHIND", "CALL", "RETURN", "SKIP", "REPEAT"}
 
 
 class Op(_Record):
@@ -160,6 +163,11 @@ class Instruction(_Record):
     bytes: tuple[Span, ...]
     operations: tuple[Op, ...]
     accesses: tuple[Access, ...]
+
+    def __post_init__(self):
+        for index, op in enumerate(self.operations):
+            if op.opcode == "SKIP" and not 0 < (op.aux or 0) < len(self.operations) - index - 1:
+                raise ValueError("a skip needs a later operation to continue at")
 
 
 class Edge(_Record, kw_only=True):

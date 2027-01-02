@@ -6,11 +6,12 @@ bytes.
 """
 
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from typing import ClassVar
 
 from . import Access, Address, Instruction, Op, Opcode as O, Site, Span, Value
 
-__all__ = ["Builder", "Provider", "const"]
+__all__ = ["Builder", "Provider", "Truncated", "const", "part"]
 
 _COMPARISONS = frozenset((O.INT_EQUAL, O.INT_NOTEQUAL, O.INT_LESS, O.INT_LESSEQUAL, O.INT_CARRY))
 
@@ -24,9 +25,20 @@ def _facts(cls, **limits):
             raise TypeError(f"{cls.__name__} needs a valid {fact}")
 
 
+class Truncated(ValueError):
+    """The bytes supplied end before the instruction does. A consumer asks again with more."""
+
+
 def const(value, width=1, origins=()):
     """A constant of ``width`` bytes, with the addresses its bytes were fetched from."""
     return Value("c", value % (1 << (8 * width)), width, origins)
+
+
+def part(value, index):
+    """One byte of a value, counted from its least significant."""
+    if value.space == "c":
+        return const(value.offset >> (8 * index), 1)
+    return Value(value.space, value.offset + index, 1, ())
 
 
 class Provider(ABC):
@@ -40,7 +52,8 @@ class Provider(ABC):
     name: ClassVar[str]
     #: The size of register space ``r``.
     register_bytes: ClassVar[int]
-    #: The bytes a consumer supplies to decode one instruction, its longest encoding.
+    #: The bytes a consumer first supplies to decode one instruction. A provider whose
+    #: instructions can be longer raises ``Truncated`` to be given more.
     fetch_bytes: ClassVar[int]
     #: The width of an address in memory space ``m``.
     address_bits: ClassVar[int]
@@ -65,22 +78,27 @@ class Builder:
     """Consume the bytes of one instruction, then collect its operations and accesses.
 
     A subclass declares ``address_bits`` and ``pointer_bytes``, the width of the value that holds
-    an address, and adds its CPU's operand decoding, byte order and stack discipline.
+    an address, and adds its CPU's operand decoding and stack discipline. ``byte_order`` is the
+    order of a value of several bytes in memory.
     """
 
     address_bits: ClassVar[int]
     pointer_bytes: ClassVar[int]
+    byte_order: ClassVar[str] = "little"
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         _facts(cls, address_bits=(), pointer_bytes=(1, 2, 4, 8))
         if 8 * cls.pointer_bytes < cls.address_bits:
             raise TypeError(f"{cls.__name__} has a pointer narrower than its addresses")
+        if cls.byte_order not in ("little", "big"):
+            raise TypeError(f"{cls.__name__} needs a valid byte_order")
 
     def __init__(self, site, data):
         self.site = site
         self.data = data
         self.size = 0
+        self.inline = 0
         self.ops = []
         self.accesses = []
         self.temps = 0
@@ -91,13 +109,20 @@ class Builder:
 
     @property
     def fall(self):
-        """The address after the bytes consumed so far."""
-        return (self.site.pc.offset + self.size) % self.modulus
+        """The address after the bytes consumed so far and the inline data that follows them."""
+        return (self.site.pc.offset + self.size + self.inline) % self.modulus
+
+    def peek(self, index):
+        """A byte of the inline data after the bytes fetched so far, which stays unfetched."""
+        if self.size + index >= len(self.data):
+            raise Truncated("truncated instruction")
+        return self.data[self.size + index]
 
     def fetch(self, role="operand"):
         """The next instruction byte as a constant that keeps its address."""
-        if self.size == len(self.data):
-            raise ValueError("truncated instruction")
+        if self.inline:
+            raise ValueError("fetch after inline data")
+        self.peek(0)
         at = Address(self.site.pc.space, self.fall)
         address = const(at.offset, self.pointer_bytes)
         self.accesses.append(Access(0, self.size, "fetch", role, 1, address, self.modulus, at))
@@ -105,10 +130,12 @@ class Builder:
         return const(self.data[self.size - 1], 1, (at,))
 
     def finish(self, transfer=None):
-        """The instruction, which falls through unless ``transfer`` ends it."""
+        """The instruction, which falls through unless ``transfer`` ends it. Its spans cover
+        ``inline`` bytes of data after the fetched ones."""
         pc = self.site.pc
-        spans = (Span(pc, min(self.size, self.modulus - pc.offset)),)
-        if pc.offset + self.size > self.modulus:
+        length = self.size + self.inline
+        spans = (Span(pc, min(length, self.modulus - pc.offset)),)
+        if pc.offset + length > self.modulus:
             spans += (Span(Address(pc.space, 0), self.fall),)
         last = transfer or Op(O.BRANCH, (), aux=self.fall)
         return Instruction(self.site, spans, (*self.ops, last), tuple(self.accesses))
@@ -130,6 +157,41 @@ class Builder:
     def move(self, dst, src):
         self.op(O.COPY, src, dst=dst)
 
+    def zext(self, value, width=None):
+        """A value widened with zeros, by default to a pointer. A constant stays one."""
+        width = width or self.pointer_bytes
+        if value.space == "c":
+            return const(value.offset, width)
+        if value.width == width:
+            return value
+        return self.op(O.INT_ZEXT, value, dst=self.temp(width))
+
+    def add(self, left, right, width=None):
+        """A sum, as wide as ``left`` unless ``width`` is given. Constants fold."""
+        if left.space == "c" and (isinstance(right, int) or right.space == "c"):
+            addend = right if isinstance(right, int) else right.offset
+            return const(left.offset + addend, width or left.width)
+        return self.op(O.INT_ADD, left, right, dst=self.temp(width) if width else None)
+
+    def adjust(self, value, delta):
+        """Add a constant to a register."""
+        self.op(O.INT_ADD, value, delta, dst=value)
+
+    def load(self, address, role="data", width=1):
+        """A value read from memory a byte at a time, in the builder's byte order."""
+        value = self.temp(width)
+        self._transfer("read", address, value, role)
+        return value
+
+    def store(self, address, value, role="data"):
+        """Write a value to memory a byte at a time, in the builder's byte order."""
+        self._transfer("write", address, value, role)
+
+    def _transfer(self, direction, address, value, role):
+        for i in range(value.width):
+            index = i if self.byte_order == "little" else value.width - 1 - i
+            self.bus(direction, self.add(address, i) if i else address, part(value, index), role)
+
     def mask(self, value, bits):
         return self.op(O.INT_AND, value, bits)
 
@@ -143,6 +205,22 @@ class Builder:
         for value in rest:
             first = self.op(O.INT_OR, first, value)
         return first
+
+    @contextmanager
+    def unless(self, flag):
+        """Skip the operations appended in the body where ``flag`` is nonzero. A temporary the
+        body assigns is undefined after it."""
+        at = len(self.ops)
+        self.ops.append(None)
+        yield
+        if len(self.ops) == at + 1:
+            del self.ops[at]
+        else:
+            self.ops[at] = Op(O.SKIP, (flag,), aux=len(self.ops) - at - 1)
+
+    def repeat(self, flag):
+        """Suspend the instruction where ``flag`` is nonzero, to resume at its own address."""
+        self.ops.append(Op(O.REPEAT, (flag,)))
 
     def bus(
         self, direction, address, value, role="data", *, base=None, index=None

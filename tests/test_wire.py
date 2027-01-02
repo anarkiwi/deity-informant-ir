@@ -11,6 +11,8 @@ import deity_informant_ir as ir
 
 FIXTURE = Path(__file__).with_name("fixture.json")
 RUST = os.environ.get("DI_IR_ROUNDTRIP")
+FLAG = {"space": "register", "offset": 9, "width": 1, "origins": []}
+SKIP = {"opcode": "SKIP", "inputs": [FLAG], "output": None, "aux": 1}
 
 
 def rust(data, valid):
@@ -100,6 +102,12 @@ def test_variants_and_context():
         ("graph.instructions.0.site.variant", 1),
         ("graph.instructions.0.operations.0.opcode", "ADC"),
         ("graph.instructions.0.operations.0.inputs", []),
+        ("graph.instructions.0.operations.0", SKIP | {"aux": 0}),
+        ("graph.instructions.0.operations.0", SKIP | {"aux": None}),
+        ("graph.instructions.0.operations.0", SKIP | {"aux": 1}),
+        ("graph.instructions.0.operations.0", SKIP | {"inputs": []}),
+        ("graph.instructions.0.operations.1", SKIP | {"opcode": "REPEAT", "output": FLAG}),
+        ("graph.instructions.0.operations.1", SKIP | {"opcode": "CALLIND"}),
         ("graph.instructions.0.accesses.1.direction", "read"),
         ("graph.instructions.0.accesses.1.operation", 7),
         ("graph.instructions.0.accesses.0.width", 0),
@@ -126,7 +134,7 @@ def test_inconsistent_record(path, bad):
     *parts, last = path.split(".")
     for part in parts:
         node = node[int(part) if part.isdigit() else part]
-    node[last] = bad
+    node[int(last) if last.isdigit() else last] = bad
     rejected(json.dumps(obj).encode())
 
 
@@ -149,13 +157,21 @@ def test_operation_vocabulary():
         ("COPY INT_ZEXT", 1, value),
         (binary, 2, value),
         ("LOAD", 2, None),
-        ("CBRANCH BRANCHIND CALL RETURN", 1, None),
+        ("CBRANCH BRANCHIND CALL RETURN REPEAT", 1, None),
+        ("CALLIND", 2, None),
         ("BRANCH", 0, None),
         ("CALLOTHER", 2, value),
     ):
         for opcode in names.split():
             ops.append({"opcode": opcode, "inputs": [value] * arity, "output": output, "aux": 0})
+    ops.insert(2, {"opcode": "SKIP", "inputs": [value], "output": None, "aux": len(ops) - 3})
     assert {op["opcode"] for op in ops} == set(ir.Opcode)
+    accepted(record)
+
+
+def test_skip_within_an_instruction():
+    record = json.loads(FIXTURE.read_bytes())
+    record["graph"]["instructions"][0]["operations"].insert(0, SKIP)
     accepted(record)
 
 

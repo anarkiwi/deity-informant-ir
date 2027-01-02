@@ -1,4 +1,4 @@
-use deity_informant_ir::{decode, encode, Domain, Horizon, Snapshot};
+use deity_informant_ir::{decode, encode, Domain, Horizon, Op, Opcode, Snapshot};
 use serde_json::{json, Value};
 
 const FIXTURE: &[u8] = include_bytes!("fixture.json");
@@ -180,4 +180,34 @@ fn compatibility_compares_scope_and_graph_beyond_revision() {
     b.scope = a.scope.clone();
     b.graph.edges[0].ordinal += 1;
     assert!(a.require_compatible(&b).is_err());
+}
+
+#[test]
+fn a_skip_continues_at_a_later_operation_of_its_instruction() {
+    let mut s = fixture();
+    let flag = s.graph.instructions[0].operations[1].inputs[1].clone();
+    let op = |opcode, inputs: usize, aux| Op {
+        opcode,
+        inputs: vec![flag.clone(); inputs],
+        output: None,
+        aux,
+    };
+    let ops = &mut s.graph.instructions[0].operations;
+    ops.push(op(Opcode::Skip, 1, Some(1)));
+    ops.push(op(Opcode::Repeat, 1, None));
+    ops.push(op(Opcode::CallInd, 2, None));
+    assert_eq!(decode(&encode(&s).unwrap()).unwrap(), s);
+    for (aux, inputs) in [(None, 1), (Some(0), 1), (Some(2), 1), (Some(1), 2)] {
+        let mut bad = s.clone();
+        bad.graph.instructions[0].operations[2] = op(Opcode::Skip, inputs, aux);
+        assert!(encode(&bad).is_err(), "{aux:?} {inputs}");
+    }
+    for (at, inputs) in [(3, 2), (4, 1)] {
+        let mut bad = s.clone();
+        bad.graph.instructions[0].operations[at].inputs = vec![flag.clone(); inputs];
+        assert!(encode(&bad).is_err(), "{at}");
+        bad = s.clone();
+        bad.graph.instructions[0].operations[at].output = Some(flag.clone());
+        assert!(encode(&bad).is_err(), "{at}");
+    }
 }

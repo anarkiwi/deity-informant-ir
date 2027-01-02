@@ -79,7 +79,8 @@ literals!(Opcode {
     IntEqual => "INT_EQUAL", IntNotEqual => "INT_NOTEQUAL", IntLess => "INT_LESS",
     IntLessEqual => "INT_LESSEQUAL", IntCarry => "INT_CARRY", IntMult => "INT_MULT",
     Load => "LOAD", Store => "STORE", Branch => "BRANCH", CBranch => "CBRANCH",
-    BranchInd => "BRANCHIND", Call => "CALL", Return => "RETURN", CallOther => "CALLOTHER",
+    BranchInd => "BRANCHIND", Call => "CALL", CallInd => "CALLIND", Return => "RETURN",
+    CallOther => "CALLOTHER", Skip => "SKIP", Repeat => "REPEAT",
 });
 
 record!(Snapshot {

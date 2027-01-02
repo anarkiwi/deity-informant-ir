@@ -65,7 +65,7 @@ impl Op {
         use Opcode::*;
         let n = match self.opcode {
             Branch => 0,
-            Copy | IntZext | CBranch | BranchInd | Call | Return => 1,
+            Copy | IntZext | CBranch | BranchInd | Call | Return | Skip | Repeat => 1,
             Load if self.output.is_none() && self.inputs.len() == 2 => 2,
             Load => 1,
             _ => 2,
@@ -73,7 +73,9 @@ impl Op {
         require(self.inputs.len() == n, "invalid operation input count")?;
         let output = match self.opcode {
             Load | CallOther => true,
-            Store | Branch | CBranch | BranchInd | Call | Return => self.output.is_none(),
+            Store | Branch | CBranch | BranchInd | Call | CallInd | Return | Skip | Repeat => {
+                self.output.is_none()
+            }
             _ => self.output.is_some(),
         };
         require(output, "invalid operation output")?;
@@ -144,6 +146,13 @@ impl<'a> Index<'a> {
             require(index.sites.insert(site), "duplicate instruction site")?;
             spans(&insn.bytes)?;
             insn.operations.iter().try_for_each(Op::validate)?;
+            for (at, op) in insn.operations.iter().enumerate() {
+                let left = (insn.operations.len() - at - 1) as u64;
+                require(
+                    op.opcode != Opcode::Skip || op.aux.is_some_and(|n| 0 < n && n < left),
+                    "a skip needs a later operation to continue at",
+                )?;
+            }
             for a in &insn.accesses {
                 require(
                     (a.operation as usize) < insn.operations.len(),
