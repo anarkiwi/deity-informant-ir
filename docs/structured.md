@@ -20,3 +20,9 @@ reloaded = decode(encode(program))
 - Values are function-local SSA names. Block parameters and operation results define them. Each reachable use must be dominated by its definition. A block may only reference its own definitions after they have been computed.
 - Blocks execute operations in order. Only their last operation transfers control. A jump takes one edge. A branch takes one condition and two edges in true, false order. Edge arguments execute as a parallel transfer to the destination parameters. A return supplies zero or one value. A halt accepts at most two operands. Terminators produce no local results.
 - A direct call names its function through the `callee` attribute. Other operation names are extensible. The producer and consumer must agree on the semantics, arities, and attribute types of extensions. Consumers must reject unsupported operations. The codec checks structure and references, leaving these semantic checks to the consumer.
+
+## Lowering SSA to mutable slots
+
+Call `deity_informant_ir.allocation.plan(function, reserved=0)` after validation. Entry parameters use consecutive slots from zero. The optional reserved prefix prevents temporary values from reusing address-taken slots. Operation results can reuse slots of operands that die at that operation. All inputs must be consumed before any output is assigned. The allocator excludes results of `constant` operations, which the consumer must inline.
+
+For each taken edge, `parallel_moves(edge, target_block, slots)` returns ordered pairs of destination and source. Integer operands denote slots and string sources name constants. A destination of `None` saves the source to a scratch word, and a source of `None` restores it. One scratch word suffices even for several independent cycles. The scratch must be distinct from the allocated slots.
