@@ -23,4 +23,4 @@ cargo build --locked --example roundtrip
 DI_IR_ROUNDTRIP="$PWD/target/debug/examples/roundtrip" pytest -n auto --dist=worksteal
 ```
 
-Instruction providers subclass `Provider` as the [contract](docs/contract.md#providers) describes. See [provider responsibilities](docs/contract.md#services) and [source attribution](NOTICE).
+Instruction providers subclass `Provider` as the [contract](docs/contract.md#providers) describes, and test themselves with the [reference interpreter and conformance suite](docs/contract.md#reference-and-conformance). See [provider responsibilities](docs/contract.md#services) and [source attribution](NOTICE).
