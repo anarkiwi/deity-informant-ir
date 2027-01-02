@@ -6,11 +6,12 @@ bytes.
 """
 
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from typing import ClassVar
 
 from . import Access, Address, Instruction, Op, Opcode as O, Site, Span, Value
 
-__all__ = ["Builder", "Provider", "const"]
+__all__ = ["Builder", "Provider", "Truncated", "const"]
 
 _COMPARISONS = frozenset((O.INT_EQUAL, O.INT_NOTEQUAL, O.INT_LESS, O.INT_LESSEQUAL, O.INT_CARRY))
 
@@ -22,6 +23,10 @@ def _facts(cls, **limits):
         valid = isinstance(value, int) and not isinstance(value, bool) and value >= 1
         if not valid or (choices and value not in choices):
             raise TypeError(f"{cls.__name__} needs a valid {fact}")
+
+
+class Truncated(ValueError):
+    """The bytes supplied end before the instruction does. A consumer asks again with more."""
 
 
 def const(value, width=1, origins=()):
@@ -40,7 +45,8 @@ class Provider(ABC):
     name: ClassVar[str]
     #: The size of register space ``r``.
     register_bytes: ClassVar[int]
-    #: The bytes a consumer supplies to decode one instruction, its longest encoding.
+    #: The bytes a consumer first supplies to decode one instruction. A provider whose
+    #: instructions can be longer raises ``Truncated`` to be given more.
     fetch_bytes: ClassVar[int]
     #: The width of an address in memory space ``m``.
     address_bits: ClassVar[int]
@@ -81,6 +87,7 @@ class Builder:
         self.site = site
         self.data = data
         self.size = 0
+        self.inline = 0
         self.ops = []
         self.accesses = []
         self.temps = 0
@@ -91,13 +98,20 @@ class Builder:
 
     @property
     def fall(self):
-        """The address after the bytes consumed so far."""
-        return (self.site.pc.offset + self.size) % self.modulus
+        """The address after the bytes consumed so far and the inline data that follows them."""
+        return (self.site.pc.offset + self.size + self.inline) % self.modulus
+
+    def peek(self, index):
+        """A byte of the inline data after the bytes fetched so far, which stays unfetched."""
+        if self.size + index >= len(self.data):
+            raise Truncated("truncated instruction")
+        return self.data[self.size + index]
 
     def fetch(self, role="operand"):
         """The next instruction byte as a constant that keeps its address."""
-        if self.size == len(self.data):
-            raise ValueError("truncated instruction")
+        if self.inline:
+            raise ValueError("fetch after inline data")
+        self.peek(0)
         at = Address(self.site.pc.space, self.fall)
         address = const(at.offset, self.pointer_bytes)
         self.accesses.append(Access(0, self.size, "fetch", role, 1, address, self.modulus, at))
@@ -105,10 +119,12 @@ class Builder:
         return const(self.data[self.size - 1], 1, (at,))
 
     def finish(self, transfer=None):
-        """The instruction, which falls through unless ``transfer`` ends it."""
+        """The instruction, which falls through unless ``transfer`` ends it. Its spans cover
+        ``inline`` bytes of data after the fetched ones."""
         pc = self.site.pc
-        spans = (Span(pc, min(self.size, self.modulus - pc.offset)),)
-        if pc.offset + self.size > self.modulus:
+        length = self.size + self.inline
+        spans = (Span(pc, min(length, self.modulus - pc.offset)),)
+        if pc.offset + length > self.modulus:
             spans += (Span(Address(pc.space, 0), self.fall),)
         last = transfer or Op(O.BRANCH, (), aux=self.fall)
         return Instruction(self.site, spans, (*self.ops, last), tuple(self.accesses))
@@ -143,6 +159,22 @@ class Builder:
         for value in rest:
             first = self.op(O.INT_OR, first, value)
         return first
+
+    @contextmanager
+    def unless(self, flag):
+        """Skip the operations appended in the body where ``flag`` is nonzero. A temporary the
+        body assigns is undefined after it."""
+        at = len(self.ops)
+        self.ops.append(None)
+        yield
+        if len(self.ops) == at + 1:
+            del self.ops[at]
+        else:
+            self.ops[at] = Op(O.SKIP, (flag,), aux=len(self.ops) - at - 1)
+
+    def repeat(self, flag):
+        """Suspend the instruction where ``flag`` is nonzero, to resume at its own address."""
+        self.ops.append(Op(O.REPEAT, (flag,)))
 
     def bus(
         self, direction, address, value, role="data", *, base=None, index=None

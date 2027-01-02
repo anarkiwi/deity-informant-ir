@@ -41,12 +41,28 @@ Event(state:str, site:Site, effect:str, access:AccessKey?, target:Site?, value:u
 
 Use the P-Code names COPY, INT_ZEXT, INT_ADD, INT_SUB, INT_AND, INT_OR, INT_XOR,
 INT_LEFT, INT_RIGHT, INT_EQUAL, INT_NOTEQUAL, INT_LESS, INT_LESSEQUAL,
-INT_CARRY, INT_MULT, LOAD, STORE, BRANCH, CBRANCH, BRANCHIND, CALL, RETURN and
-CALLOTHER. COPY, INT_ZEXT, LOAD, CBRANCH, BRANCHIND, CALL and RETURN take one
-input. BRANCH takes none. Other operations take two. A discarded LOAD can
-take a second input as its predicate. Require outputs on COPY and integer
+INT_CARRY, INT_MULT, LOAD, STORE, BRANCH, CBRANCH, BRANCHIND, CALL, CALLIND, RETURN and
+CALLOTHER, and the names SKIP and REPEAT. COPY, INT_ZEXT, LOAD, CBRANCH, BRANCHIND, CALL,
+RETURN, SKIP and REPEAT take one input. BRANCH takes none. Other operations take two. A
+discarded LOAD can take a second input as its predicate. Require outputs on COPY and integer
 operations. Only LOAD and CALLOTHER allow an optional output. All other
 operations have no output.
+
+| Operation | Inputs | aux | Effect |
+| --- | --- | --- | --- |
+| BRANCH | | address | transfer |
+| CBRANCH | condition | address | transfer where the condition is nonzero |
+| BRANCHIND, RETURN | address | | transfer to a computed address |
+| CALL | saved return address | address | transfer, and the instruction's end is a continuation |
+| CALLIND | address, saved return address | | CALL to a computed address |
+| SKIP | condition | count | where the condition is nonzero, continue after the next `count` operations of this instruction |
+| REPEAT | condition | | where the condition is nonzero, suspend the instruction and resume at its own address |
+
+A SKIP only moves forward and lands on an operation of its instruction, so `count` is at least 1
+and less than the number of operations after the SKIP. A temporary that skipped operations
+assign is undefined after them. Registers and memory carry a value out of skipped operations.
+Accesses of skipped operations do not happen. An instruction is complete when it transfers
+other than by REPEAT, so a count of instructions leaves out the steps that a REPEAT ends.
 
 ## Invariants
 
@@ -71,12 +87,24 @@ A provider owns the decoding of one CPU's instructions and these class attribute
 | --- | --- |
 | `name` | CPU name of a scope |
 | `register_bytes` | size of register space `r` |
-| `fetch_bytes` | bytes a consumer supplies to decode one instruction |
+| `fetch_bytes` | bytes a consumer first supplies to decode one instruction |
 | `address_bits` | width of an address in memory space `m` |
 | `scalar_temporaries` | a temporary's offset numbers it and is not its first byte (default false) |
 
-`effects(site, data)` is a static method and a pure function of its arguments. It returns an instruction at the given site whose spans and fetch accesses cover the bytes it consumed, whose bus operations each have one byte-wide access and whose last operation is a control transfer. Values live in `r`, in temporaries `u`, in constants `c` and in `m`.
+`effects(site, data)` is a static method and a pure function of its arguments. It returns an instruction at the given site whose bus operations each have one byte-wide access and whose last operation is a control transfer. Values live in `r`, in temporaries `u`, in constants `c` and in `m`.
 
-`deity_informant_ir.provider.Builder` collects one instruction. A subclass declares `address_bits` and `pointer_bytes`. The base supplies `fetch`, `temp`, `op`, `move`, `mask`, `shift`, `join`, `bus`, `finish` and `fall`. The subclass adds what differs between CPUs: operand decoding, byte order, multi-byte bus order, stack discipline and I/O ports.
+The fetch accesses of an instruction cover the leading bytes that decide its operations, and a consumer that guards an instruction compares those bytes. Its spans cover the fetched bytes and any inline data that follows them, such as a string or a table that the operations read through LOAD. An instruction with inline data ends in a computed transfer and uses the end of its spans nowhere else, so that the unguarded bytes decide nothing. A consumer takes the end of the spans as a continuation when it discovers code.
 
-A provider must not emit MLIR or C, execute host code, or lay out whole programs. Whole-program lifting belongs to deity-informant, C emission to deity-informant-emitc and LLVM IR to llvm-irbridge.
+When `data` ends before the instruction does, `effects` raises `deity_informant_ir.provider.Truncated`, a `ValueError`. The consumer asks again with more bytes, up to the end of memory, so `fetch_bytes` bounds only the first request.
+
+`deity_informant_ir.provider.Builder` collects one instruction. A subclass declares `address_bits` and `pointer_bytes`. The base supplies `fetch`, `peek`, `inline`, `temp`, `op`, `move`, `mask`, `shift`, `join`, `bus`, `unless`, `repeat`, `finish` and `fall`. The subclass adds what differs between CPUs: operand decoding, byte order, multi-byte bus order, stack discipline and I/O ports.
+
+A provider must not emit MLIR or C, execute host code, or lift whole programs. Whole-program lifting belongs to deity-informant, C emission to deity-informant-emitc and LLVM IR to llvm-irbridge. A provider's package can also describe where a program's code and data lie as a [physical layout](layout.md), which is a record of the image and not a lift.
+
+## Host boundary
+
+The host owns what lies outside `m` and `r`: input, output, time, random draws and storage. It reaches an instruction only as bytes read from and written to accesses with role `port`. Whatever is a function of memory and registers is the instruction's own work. An instruction that takes state from the host, such as one that loads a saved image, reads it from a port and stores it with its own operations, so every write stays an access of the graph. CALLOTHER stays reserved, and a consumer can refuse it.
+
+## Compatibility
+
+CALLIND, SKIP, REPEAT, inline data and `Truncated` were added in 0.1.4 within version 1. Every snapshot that an earlier release encodes still decodes to the same records, and a provider that uses none of them is unaffected. A snapshot that uses the new operations is rejected by an earlier release as an unknown opcode.

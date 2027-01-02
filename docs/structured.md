@@ -2,6 +2,8 @@
 
 The Python module `deity_informant_ir.structured` exchanges recovered control-flow graphs as version 1 JSON. Its entry point is a function name. An instruction snapshot and a structured program have separate codecs. Use `structured.encode` and `structured.decode` at the boundary.
 
+A structured program is the output of a decompiler that has already recovered functions, such as a bytecode disassembler whose format declares its routines. It is not a second way to lift instructions. A package that decodes a CPU's or a virtual machine's instructions produces instruction effects through `Provider`, and deity-informant discovers, lifts and lowers them. No consumer in the lift reads a structured program in place of those effects, and a producer must not lower one to MLIR or C itself.
+
 ```python
 from deity_informant_ir.structured import Block, Function, Op, Program, decode, encode
 
