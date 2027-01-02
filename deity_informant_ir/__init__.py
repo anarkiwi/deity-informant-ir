@@ -455,3 +455,6 @@ def encode(snapshot: Snapshot) -> bytes:
     if decode(data) != snapshot:
         raise ValueError("expected immutable snapshot records")
     return data
+
+
+from .provider import Provider  # pylint: disable=wrong-import-position,cyclic-import

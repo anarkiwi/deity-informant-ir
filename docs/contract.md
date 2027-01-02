@@ -57,6 +57,26 @@ operations have no output.
 
 ## Services
 
-An instruction provider resolves a site and a byte slice to one instruction through `InstructionEffects.effects`. A batch provider implements `BatchExecution.execute` over a scope and the requested ordered states. It resolves images, device bindings and the driver in its own environment. The caller receives ordered events. A missing input or unsupported effect is an error. Providers must never infer a certificate from missing observations.
+An instruction provider resolves a site and a byte slice to one instruction through `InstructionEffects.effects`, and subclasses `Provider` as described under [Providers](#providers). A batch provider implements `BatchExecution.execute` over a scope and the requested ordered states. It resolves images, device bindings and the driver in its own environment. The caller receives ordered events. A missing input or unsupported effect is an error. Providers must never infer a certificate from missing observations.
 
 Space and role names belong to the provider. Address offsets are byte offsets and widths count bytes. Entry bindings constrain the provider's numerical register identifiers. Access identity depends on the original instruction, operation and ordinal. Different output occurrences can refer to the same original access. Image and revision digests identify externally supplied data. The codec validates syntax and consistency. An adapter that supplies an image must verify its digest separately.
+
+## Providers
+
+A new instruction provider subclasses `deity_informant_ir.Provider`. The `InstructionEffects` protocol remains for existing callers, and every `Provider` satisfies it. The base classes are Python only and the Rust crate has no counterpart.
+
+A provider owns the decoding of one CPU's instructions and these class attributes, which are checked when the subclass is defined:
+
+| Attribute | Meaning |
+| --- | --- |
+| `name` | CPU name of a scope |
+| `register_bytes` | size of register space `r` |
+| `fetch_bytes` | bytes a consumer supplies to decode one instruction |
+| `address_bits` | width of an address in memory space `m` |
+| `scalar_temporaries` | a temporary's offset numbers it and is not its first byte (default false) |
+
+`effects(site, data)` is a static method and a pure function of its arguments. It returns an instruction at the given site whose spans and fetch accesses cover the bytes it consumed, whose bus operations each have one byte-wide access and whose last operation is a control transfer. Values live in `r`, in temporaries `u`, in constants `c` and in `m`.
+
+`deity_informant_ir.provider.Builder` collects one instruction. A subclass declares `address_bits` and `pointer_bytes`. The base supplies `fetch`, `temp`, `op`, `move`, `mask`, `shift`, `join`, `bus`, `finish` and `fall`. The subclass adds what differs between CPUs: operand decoding, byte order, multi-byte bus order, stack discipline and I/O ports.
+
+A provider must not emit MLIR or C, execute host code, or lay out whole programs. Whole-program lifting belongs to deity-informant, C emission to deity-informant-emitc and LLVM IR to llvm-irbridge.
