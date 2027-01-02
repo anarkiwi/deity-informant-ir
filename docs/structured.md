@@ -1,0 +1,22 @@
+# Structured programs
+
+The Python module `deity_informant_ir.structured` exchanges recovered control-flow graphs as version 1 JSON. Its entry point is a function name. An instruction snapshot and a structured program have separate codecs. Use `structured.encode` and `structured.decode` at the boundary.
+
+```python
+from deity_informant_ir.structured import Block, Function, Op, Program, decode, encode
+
+entry = Block("entry", (), (
+    Op("constant", outputs=("answer",), attrs={"value": 42}),
+    Op("return", ("answer",)),
+))
+program = Program("main", (Function("main", (entry,)),))
+reloaded = decode(encode(program))
+```
+
+## Contract
+
+- A program carries ordered functions, initial integer globals, disjoint nonempty byte regions, and scalar attributes. Data content is base64 in JSON. The version identifies this schema. A producer can carry source architecture and word conventions in attributes.
+- The first block is the function entry. Its parameters are arguments in call order. Optional defaults cannot exceed that count. Function addresses and operation PCs preserve source provenance.
+- Values are function-local SSA names. Block parameters and operation results define them. Each reachable use must be dominated by its definition. A block may only reference its own definitions after they have been computed.
+- Blocks execute operations in order. Only their last operation transfers control. A jump takes one edge. A branch takes one condition and two edges in true, false order. Edge arguments execute as a parallel transfer to the destination parameters. A return supplies zero or one value. A halt accepts at most two operands. Terminators produce no local results.
+- A direct call names its function through the `callee` attribute. Other operation names are extensible. The producer and consumer must agree on the semantics, arities, and attribute types of extensions. Consumers must reject unsupported operations. The codec checks structure and references, leaving these semantic checks to the consumer.
