@@ -149,8 +149,16 @@ def test_big_endian_words_and_ports_past_the_ram():
         ("in", 0x200, 0xAA),
         ("in", 0x201, 0xBB),
     )
-    host = reference.run(Toy, memory, registers, 0, 3, limit=9, inputs=len)
-    assert host.registers[:2] == bytes([2, 3])
+    host = reference.run(
+        Toy,
+        memory,
+        registers,
+        0,
+        3,
+        limit=9,
+        inputs=lambda address, ports: address - 0x200 + len(ports),
+    )
+    assert host.registers[:2] == bytes([2, 4])
     for inputs, error in ((b"\xaa", "missing"), (b"\xaa\xbb\xcc", "unused")):
         with pytest.raises(ValueError, match=error):
             reference.run(Toy, memory, registers, 0, 3, limit=9, inputs=inputs)

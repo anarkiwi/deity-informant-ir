@@ -272,8 +272,9 @@ def run(  # pylint: disable=too-many-arguments
 
     ``memory`` is the RAM from address zero. Accesses with role ``port`` and data accesses past
     the RAM go to the port bus, whose reads take ``inputs`` in order. A callable ``inputs`` is
-    a host: each read calls it with the port accesses so far for its answer, or ``None`` when
-    it has none. An instruction is decoded again where its fetched bytes have changed.
+    a host: each read calls it with the address and the port accesses so far for its answer, or
+    ``None`` when it has none. An instruction is decoded again where its fetched bytes have
+    changed.
     """
     if len(registers) != provider.register_bytes:
         raise ValueError("wrong register size")
@@ -291,7 +292,7 @@ def run(  # pylint: disable=too-many-arguments
             return value
         kind = "in" if value is None else "out"
         if value is None:
-            value = inputs(ports) if callable(inputs) else next(answers, None)
+            value = inputs(address, ports) if callable(inputs) else next(answers, None)
         if value is None:
             raise ValueError("missing port input")
         ports.append((kind, address, value))
