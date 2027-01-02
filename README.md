@@ -2,6 +2,7 @@
 
 Typed program snapshots for Rust and Python. The [version 1 contract](docs/contract.md) covers instruction effects, evidence, analysis, memory and source correspondence. Each language can validate and exchange records independently.
 Python also supports [structured programs](docs/structured.md) with block arguments, SSA values and branch edges.
+The Python [layout IR](docs/layout.md) represents fixed addresses and physical operand locations.
 
 Install the Python package with `pip install deity-informant-ir`. To use this checkout, run `pip install -e '.[dev]'` and read the [synthetic fixture](tests/fixture.json).
 
