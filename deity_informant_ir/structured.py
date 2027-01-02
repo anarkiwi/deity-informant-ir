@@ -54,6 +54,10 @@ class Program(_Record):
 def decode(data: bytes) -> Program:
     """Validate a JSON program before returning typed records."""
     obj = json.loads(data.decode("utf-8"), object_pairs_hook=_object)
+    if not isinstance(obj, dict) or "version" not in obj:
+        raise ValueError("missing program version")
+    if b"\\u" in data:
+        json.dumps(obj, ensure_ascii=False).encode("utf-8")
     program = msgspec.convert(obj, type=Program)
     validate(program)
     return program

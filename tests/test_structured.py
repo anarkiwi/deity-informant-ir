@@ -81,3 +81,13 @@ def test_dominance_across_backedges():
         ).entry
         == "main"
     )
+
+
+def test_wire_identity():
+    p = _program(Block("entry", (), (Op("halt"),)))
+    wire = encode(p)
+    with pytest.raises(ValueError, match="missing program version"):
+        decode(wire.replace(b',"version":1', b""))
+    with pytest.raises(ValueError):
+        decode(wire.replace(b'"main"', b'"\\ud800"'))
+    assert decode(wire.replace(b'"main"', b'"\\u03b2"')).entry == "β"
